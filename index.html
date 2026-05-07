@@ -1,806 +1,463 @@
-<h2 class="sr-only">DCCN CLI — Deterministic Convergent Compute Network terminal interface</h2>
-
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-
-:root{
---bg:#05070a;
---bg2:#0b0f14;
---panel:#0f141b;
---border:#1f2937;
---text:#d6e2f0;
---muted:#7d8b99;
---green:#3dd68c;
---blue:#67b7ff;
---purple:#c792ea;
---red:#ff7b72;
---yellow:#f2cc60;
---cyan:#5de4c7;
---shadow:0 0 0 1px rgba(255,255,255,.03),0 12px 40px rgba(0,0,0,.45);
-}
-
-body{
-background:transparent;
-}
-
-#terminal{
-font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-font-size:13px;
-line-height:1.65;
-background:
-radial-gradient(circle at top,#121821 0%,#0a0d12 35%,#05070a 100%);
-color:var(--text);
-border-radius:18px;
-overflow:hidden;
-border:1px solid var(--border);
-display:flex;
-flex-direction:column;
-height:640px;
-box-shadow:var(--shadow);
-position:relative;
-}
-
-#terminal:before{
-content:"";
-position:absolute;
-inset:0;
-background:
-linear-gradient(rgba(255,255,255,.02),rgba(255,255,255,0)),
-repeating-linear-gradient(
-to bottom,
-transparent 0px,
-transparent 2px,
-rgba(255,255,255,.015) 3px
-);
-pointer-events:none;
-mix-blend-mode:overlay;
-}
-
-#titlebar{
-background:rgba(10,12,16,.9);
-backdrop-filter:blur(20px);
-border-bottom:1px solid var(--border);
-padding:12px 16px;
-display:flex;
-align-items:center;
-gap:8px;
-position:relative;
-z-index:2;
-}
-
-.dot{
-width:12px;
-height:12px;
-border-radius:50%;
-box-shadow:0 0 10px currentColor;
-}
-
-.dot-r{background:#ff5f57;color:#ff5f57}
-.dot-y{background:#febc2e;color:#febc2e}
-.dot-g{background:#28c840;color:#28c840}
-
-#titlebar span{
-margin-left:auto;
-margin-right:auto;
-color:#9fb0c0;
-font-size:11px;
-letter-spacing:.18em;
-text-transform:uppercase;
-}
-
-#output{
-flex:1;
-overflow-y:auto;
-padding:18px;
-scroll-behavior:smooth;
-position:relative;
-z-index:1;
-}
-
-#output::-webkit-scrollbar{
-width:10px;
-}
-
-#output::-webkit-scrollbar-thumb{
-background:#1e2632;
-border-radius:20px;
-}
-
-.line{
-white-space:pre-wrap;
-word-break:break-word;
-animation:fade .15s ease;
-}
-
-@keyframes fade{
-from{opacity:0;transform:translateY(2px)}
-to{opacity:1;transform:none}
-}
-
-.prompt-line{
-display:flex;
-gap:10px;
-align-items:flex-start;
-margin-top:2px;
-}
-
-.ps1,
-.ps1-in{
-color:var(--green);
-font-weight:700;
-flex-shrink:0;
-text-shadow:0 0 10px rgba(61,214,140,.45);
-}
-
-.cmd-text{
-color:#eef6ff;
-}
-
-.out-ok{
-color:var(--blue);
-}
-
-.out-err{
-color:var(--red);
-}
-
-.out-warn{
-color:var(--yellow);
-}
-
-.out-dim{
-color:var(--muted);
-}
-
-.out-hash{
-color:var(--cyan);
-font-size:12px;
-text-shadow:0 0 14px rgba(93,228,199,.18);
-}
-
-.out-bold{
-color:#fff;
-font-weight:600;
-}
-
-.out-success{
-color:var(--green);
-}
-
-.out-section{
-color:var(--purple);
-font-weight:700;
-margin-top:6px;
-text-transform:uppercase;
-letter-spacing:.08em;
-}
-
-.sep{
-color:#202938;
-}
-
-#inputrow{
-border-top:1px solid var(--border);
-padding:14px 16px;
-display:flex;
-align-items:center;
-gap:10px;
-background:rgba(6,8,12,.95);
-backdrop-filter:blur(20px);
-}
-
-#cli-input{
-flex:1;
-background:transparent;
-border:none;
-outline:none;
-color:var(--text);
-font-family:inherit;
-font-size:13px;
-caret-color:var(--green);
-}
-
-#cli-input::placeholder{
-color:#5f6c7b;
-}
-
-.glow{
-text-shadow:0 0 12px currentColor;
-}
-
-.boot{
-color:#9ae6b4;
-}
-
-.matrix{
-position:absolute;
-inset:0;
-pointer-events:none;
-opacity:.035;
-background-image:
-linear-gradient(to bottom,rgba(255,255,255,.08) 1px,transparent 1px),
-linear-gradient(to right,rgba(255,255,255,.04) 1px,transparent 1px);
-background-size:32px 32px;
-}
-</style>
-
-<div id="terminal">
-<div class="matrix"></div>
-
-<div id="titlebar">
-<div class="dot dot-r"></div>
-<div class="dot dot-y"></div>
-<div class="dot dot-g"></div>
-<span>deterministic convergent compute network</span>
-</div>
-
-<div id="output"></div>
-
-<div id="inputrow">
-<span class="ps1-in">dccn&gt;</span>
-<input id="cli-input" autofocus autocomplete="off" spellcheck="false" placeholder="type 'help' to begin" />
-</div>
-</div>
-
-<script>
-const out=document.getElementById('output');
-const inp=document.getElementById('cli-input');
-
-const GENESIS_STATE={
-events:[],
-stateRoot:'0'.repeat(64),
-objectCount:0
-};
-
-let state=JSON.parse(JSON.stringify(GENESIS_STATE));
-const objectStore=new Map();
-const history=[];
-let histIdx=-1;
-
-function hexStr(bytes){
-return Array.from(bytes).map(b=>b.toString(16).padStart(2,'0')).join('');
-}
-
-async function sha256(str){
-const enc=new TextEncoder().encode(typeof str==='string'?str:JSON.stringify(str));
-const buf=await crypto.subtle.digest('SHA-256',enc);
-return hexStr(new Uint8Array(buf));
-}
-
-function canonicalize(obj){
-if(obj===null||typeof obj!=='object') return obj;
-if(Array.isArray(obj)) return obj.map(canonicalize);
-return Object.keys(obj).sort().reduce((acc,k)=>{
-acc[k]=canonicalize(obj[k]);
-return acc;
-},{});
-}
-
-async function canonicalHash(obj){
-const canon=canonicalize(obj);
-return sha256(JSON.stringify(canon));
-}
-
-function cid(hash){
-return 'bafy'+hash.slice(0,44);
-}
-
-function esc(s){
-return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-}
-
-function print(text='',cls=''){
-const d=document.createElement('div');
-d.className='line'+(cls?' '+cls:'');
-d.textContent=text;
-out.appendChild(d);
-out.scrollTop=out.scrollHeight;
-}
-
-function rich(text,cls=''){
-const d=document.createElement('div');
-d.className='line '+cls;
-d.innerHTML=text;
-out.appendChild(d);
-out.scrollTop=out.scrollHeight;
-}
-
-function prompt(cmd){
-const row=document.createElement('div');
-row.className='prompt-line';
-row.innerHTML=`<span class="ps1">dccn&gt;</span><span class="cmd-text">${esc(cmd)}</span>`;
-out.appendChild(row);
-}
-
-function sep(){
-print('─'.repeat(64),'sep');
-}
-
-async function boot(){
-print('');
-print('DCCN CLI  v0.2.0','out-bold glow');
-print('Deterministic Convergent Compute Network','out-dim');
-print('');
-print('  Identity = Hash(Canonical(Form))','out-dim');
-print('  Truth    = DeterministicReplay','out-dim');
-print('  Law      = State(n+1) = Reducer(State(n), Event(n))','out-dim');
-print('');
-print("type 'help' for commands",'boot');
-print('');
-}
-
-async function help(){
-print('');
-print('COMMANDS','out-section');
-sep();
-
-[
-['hash <value>','SHA-256 hash any string or JSON value'],
-['canonicalize <json>','Normalize JSON to canonical form'],
-['store <json>','Content-address and store an object'],
-['get <cid>','Retrieve object by CID'],
-['event <type> <json>','Append immutable event to log'],
-['replay','Replay all events → derive state'],
-['state','Show current derived state'],
-['verify <cid>','Verify object integrity'],
-['log','Show immutable event log'],
-['stateroot','Compute Merkle state root'],
-['diff <cid1> <cid2>','Compare objects'],
-['reset','Hard reset to genesis'],
-['clear','Clear terminal']
-].forEach(([a,b])=>{
-rich(`<span style="display:inline-block;width:220px;color:#67b7ff">${esc(a)}</span><span style="color:#7d8b99">${esc(b)}</span>`);
-});
-
-print('');
-print('AXIOMS','out-section');
-sep();
-
-print('Identity = Hash(Canonical(Form))','out-dim');
-print('Truth    = DeterministicReplay','out-dim');
-print('Law      = State(n+1) = Reducer(State(n), Event(n))','out-dim');
-
-print('');
-}
-
-async function hashCmd(args){
-const raw=args.join(' ');
-if(!raw) return print('usage: hash <value>','out-err');
-
-let val=raw;
-
-try{
-val=JSON.stringify(canonicalize(JSON.parse(raw)));
-}catch(e){}
-
-const h=await sha256(val);
-
-print('');
-print('sha256','out-section');
-sep();
-
-print('input   '+raw,'out-dim');
-print('hash    '+h,'out-hash');
-print('cid     '+cid(h),'out-ok');
-
-print('');
-}
-
-async function canonicalCmd(args){
-const raw=args.join(' ');
-
-try{
-const obj=JSON.parse(raw);
-const canon=canonicalize(obj);
-const h=await canonicalHash(obj);
-
-print('');
-print('canonical form','out-section');
-sep();
-
-print(JSON.stringify(canon,null,2),'out-ok');
-print('');
-print('hash '+h,'out-hash');
-print('');
-
-}catch(e){
-print('invalid json','out-err');
-}
-}
-
-async function storeCmd(args){
-const raw=args.join(' ');
-
-try{
-const obj=JSON.parse(raw);
-const h=await canonicalHash(obj);
-const id=cid(h);
-
-objectStore.set(id,{
-obj:canonicalize(obj),
-hash:h
-});
-
-state.objectCount++;
-
-print('');
-print('object stored','out-success');
-sep();
-
-print('cid      '+id,'out-ok');
-print('hash     '+h,'out-hash');
-print('objects  '+state.objectCount,'out-dim');
-
-print('');
-
-}catch(e){
-print('invalid json','out-err');
-}
-}
-
-async function eventCmd(args){
-if(args.length<2) return print('usage: event <type> <json>','out-err');
-
-const type=args[0];
-const raw=args.slice(1).join(' ');
-
-try{
-const payload=canonicalize(JSON.parse(raw));
-
-const ev={
-type,
-payload,
-parent:state.events.length?state.events[state.events.length-1].cid:'genesis',
-logical:state.events.length+1
-};
-
-const h=await canonicalHash(ev);
-const id=cid(h);
-
-ev.hash=h;
-ev.cid=id;
-
-state.events.push(ev);
-
-print('');
-print('event appended','out-success');
-sep();
-
-print('type     '+type,'out-bold');
-print('cid      '+id,'out-ok');
-print('logical  '+ev.logical,'out-dim');
-
-print('');
-
-}catch(e){
-print('invalid json','out-err');
-}
-}
-
-function reducer(s,ev){
-
-const next=JSON.parse(JSON.stringify(s));
-
-if(!next.counts) next.counts={};
-if(!next.counts[ev.type]) next.counts[ev.type]=0;
-
-next.counts[ev.type]++;
-
-next.last=ev;
-
-return next;
-}
-
-async function replayCmd(){
-
-print('');
-print('deterministic replay','out-section');
-sep();
-
-let derived={
-counts:{}
-};
-
-for(const ev of state.events){
-
-derived=reducer(derived,ev);
-
-print(
-'['+String(ev.logical).padStart(3,'0')+'] '+
-ev.type+
-'  '+ev.cid,
-'out-dim'
-);
-
-}
-
-const root=await sha256(
-JSON.stringify(
-canonicalize(
-state.events.map(e=>e.cid)
-)
-)
-);
-
-state.stateRoot=root;
-state.derived=derived;
-
-print('');
-print('converged','out-success');
-print('events '+state.events.length,'out-bold');
-print('root   '+root,'out-hash');
-print('');
-}
-
-function logCmd(){
-
-print('');
-print('immutable event log','out-section');
-sep();
-
-if(!state.events.length){
-print('event log empty','out-dim');
-print('');
-return;
-}
-
-state.events.forEach(ev=>{
-print(
-'['+String(ev.logical).padStart(3,'0')+'] '+
-ev.type+
-'  '+ev.cid,
-'out-ok'
-);
-});
-
-print('');
-}
-
-function stateCmd(){
-
-print('');
-print('derived state','out-section');
-sep();
-
-print('events      '+state.events.length,'out-bold');
-print('objects     '+state.objectCount,'out-bold');
-print('state root  '+state.stateRoot,'out-hash');
-
-if(state.derived?.counts){
-
-print('');
-
-Object.entries(state.derived.counts).forEach(([k,v])=>{
-print(k.padEnd(16,' ')+v,'out-dim');
-});
-
-}
-
-print('');
-}
-
-async function verifyCmd(args){
-
-const id=args[0];
-
-if(!id) return print('usage: verify <cid>','out-err');
-
-const entry=objectStore.get(id);
-
-if(!entry){
-print('not found','out-err');
-return;
-}
-
-const h=await canonicalHash(entry.obj);
-
-print('');
-print('verification','out-section');
-sep();
-
-print('stored      '+entry.hash,'out-hash');
-print('recomputed  '+h,'out-hash');
-
-if(h===entry.hash){
-print('valid       TRUE','out-success');
-}else{
-print('valid       FALSE','out-err');
-}
-
-print('');
-}
-
-async function rootCmd(){
-
-const root=await sha256(
-JSON.stringify(
-canonicalize(
-state.events.map(e=>e.cid)
-)
-)
-);
-
-state.stateRoot=root;
-
-print('');
-print('merkle state root','out-section');
-sep();
-
-print(root,'out-hash');
-print('cid '+cid(root),'out-ok');
-
-print('');
-}
-
-function resetCmd(){
-
-state=JSON.parse(JSON.stringify(GENESIS_STATE));
-objectStore.clear();
-
-print('');
-print('reset to genesis','out-warn');
-print('root '+GENESIS_STATE.stateRoot,'out-dim');
-print('');
-}
-
-async function diffCmd(args){
-
-if(args.length<2){
-print('usage: diff <cid1> <cid2>','out-err');
-return;
-}
-
-const a=objectStore.get(args[0]);
-const b=objectStore.get(args[1]);
-
-if(!a||!b){
-print('missing cid','out-err');
-return;
-}
-
-print('');
-print('object diff','out-section');
-sep();
-
-const keys=new Set([
-...Object.keys(a.obj),
-...Object.keys(b.obj)
-]);
-
-let changes=0;
-
-keys.forEach(k=>{
-
-const av=JSON.stringify(a.obj[k]);
-const bv=JSON.stringify(b.obj[k]);
-
-if(av!==bv){
-
-changes++;
-
-print(k,'out-warn');
-print('A '+av,'out-ok');
-print('B '+bv,'out-err');
-print('');
-
-}
-
-});
-
-if(!changes){
-print('objects identical','out-success');
-}
-
-print('');
-}
-
-async function run(line){
-
-const trimmed=line.trim();
-
-if(!trimmed) return;
-
-history.unshift(trimmed);
-histIdx=-1;
-
-prompt(trimmed);
-
-const [cmd,...args]=trimmed.split(/\s+/);
-
-switch(cmd.toLowerCase()){
-
-case 'help':
-await help();
-break;
-
-case 'hash':
-await hashCmd(args);
-break;
-
-case 'canonicalize':
-await canonicalCmd(args);
-break;
-
-case 'store':
-await storeCmd(args);
-break;
-
-case 'event':
-await eventCmd(args);
-break;
-
-case 'replay':
-await replayCmd();
-break;
-
-case 'log':
-logCmd();
-break;
-
-case 'state':
-stateCmd();
-break;
-
-case 'verify':
-await verifyCmd(args);
-break;
-
-case 'stateroot':
-await rootCmd();
-break;
-
-case 'reset':
-resetCmd();
-break;
-
-case 'diff':
-await diffCmd(args);
-break;
-
-case 'clear':
-out.innerHTML='';
-break;
-
-default:
-print('unknown command','out-err');
-}
-}
-
-inp.addEventListener('keydown',async e=>{
-
-if(e.key==='Enter'){
-
-const val=inp.value;
-inp.value='';
-
-await run(val);
-
-}else if(e.key==='ArrowUp'){
-
-e.preventDefault();
-
-if(histIdx<history.length-1){
-histIdx++;
-inp.value=history[histIdx];
-}
-
-}else if(e.key==='ArrowDown'){
-
-e.preventDefault();
-
-if(histIdx>0){
-histIdx--;
-inp.value=history[histIdx];
-}else{
-histIdx=-1;
-inp.value='';
-}
-
-}
-
-});
-
-document.getElementById('terminal').addEventListener('click',()=>inp.focus());
-
-boot();
-</script>
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>DCCN CLI — Deterministic Convergent Compute Network</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0
+        }
+
+        :root {
+            --bg: #05070a;
+            --panel: #0b0f17;
+            --border: #1f2937;
+            --text: #d6e2f0;
+            --muted: #7d8b99;
+            --green: #22e88c;
+            --blue: #67b7ff;
+            --purple: #c792ea;
+            --cyan: #5de4c7;
+            --red: #ff7b72;
+            --yellow: #f2cc60;
+        }
+
+        body {
+            background: #02040a;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        }
+
+        #terminal {
+            font-size: 13.5px;
+            line-height: 1.68;
+            background: var(--panel);
+            color: var(--text);
+            border-radius: 20px;
+            overflow: hidden;
+            border: 1px solid var(--border);
+            width: 100%;
+            max-width: 900px;
+            height: 720px;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 0 0 1px rgba(255, 255, 255, .04), 0 30px 80px rgba(0, 0, 0, .8);
+            position: relative;
+        }
+
+        #terminal::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(rgba(255, 255, 255, .015), rgba(255, 255, 255, 0)),
+                repeating-linear-gradient(transparent 0px, transparent 2px, rgba(255, 255, 255, .018) 3px);
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        #titlebar {
+            background: rgba(10, 13, 20, 0.95);
+            backdrop-filter: blur(20px);
+            border-bottom: 1px solid var(--border);
+            padding: 14px 20px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            z-index: 3;
+        }
+
+        .dot {
+            width: 13px;
+            height: 13px;
+            border-radius: 50%;
+            box-shadow: 0 0 10px currentColor;
+        }
+
+        .dot-r {
+            background: #ff5f57
+        }
+
+        .dot-y {
+            background: #ffbd2e
+        }
+
+        .dot-g {
+            background: #28ca42
+        }
+
+        #title {
+            margin: 0 auto;
+            color: #a0b0cc;
+            font-size: 12.5px;
+            letter-spacing: 1.8px;
+            text-transform: uppercase;
+            font-weight: 500;
+        }
+
+        #output {
+            flex: 1;
+            overflow-y: auto;
+            padding: 22px 26px;
+            background: var(--bg);
+            position: relative;
+            z-index: 2;
+        }
+
+        .line {
+            white-space: pre-wrap;
+            word-break: break-word;
+            animation: fade 0.2s ease forwards;
+        }
+
+        @keyframes fade {
+            from {
+                opacity: 0;
+                transform: translateY(4px)
+            }
+
+            to {
+                opacity: 1;
+                transform: none
+            }
+        }
+
+        .prompt-line {
+            display: flex;
+            gap: 12px;
+            margin: 4px 0;
+        }
+
+        .ps1 {
+            color: var(--green);
+            font-weight: 700;
+            user-select: none;
+        }
+
+        .cmd-text {
+            color: #f0f6ff;
+        }
+
+        .out-section {
+            color: var(--purple);
+            font-weight: 700;
+            margin: 12px 0 6px;
+            letter-spacing: .6px;
+        }
+
+        .out-success {
+            color: var(--green);
+        }
+
+        .out-err {
+            color: var(--red);
+        }
+
+        .out-hash {
+            color: var(--cyan);
+            font-size: 12.8px;
+        }
+
+        .out-dim {
+            color: var(--muted);
+        }
+
+        .out-bold {
+            font-weight: 600;
+            color: #fff;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="terminal">
+        <div id="titlebar">
+            <div class="dot dot-r"></div>
+            <div class="dot dot-y"></div>
+            <div class="dot dot-g"></div>
+            <div id="title">DCCN — Deterministic Convergent Compute Network</div>
+        </div>
+
+        <div id="output"></div>
+
+        <div id="inputrow">
+            <span class="ps1">dccn⟩</span>
+            <input id="cli-input" autofocus autocomplete="off" spellcheck="false" placeholder="type 'help' or 'demo'">
+        </div>
+    </div>
+
+    <script>
+        const out = document.getElementById('output');
+        const inp = document.getElementById('cli-input');
+
+        let state = {
+            events: [],
+            derived: {},
+            stateRoot: '0'.repeat(64),
+            objectCount: 0
+        };
+
+        const objectStore = new Map();
+        const history = [];
+        let histIdx = -1;
+
+        async function sha256(str) {
+            const enc = new TextEncoder().encode(str);
+            const buf = await crypto.subtle.digest('SHA-256', enc);
+            return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+
+        function canonicalize(obj) {
+            if (obj === null || typeof obj !== 'object') return obj;
+            if (Array.isArray(obj)) return obj.map(canonicalize);
+            return Object.keys(obj).sort().reduce((acc, k) => {
+                acc[k] = canonicalize(obj[k]);
+                return acc;
+            }, {});
+        }
+
+        async function canonicalHash(obj) {
+            return sha256(JSON.stringify(canonicalize(obj)));
+        }
+
+        function cid(hash) {
+            return 'bafy' + hash.slice(0, 44);
+        }
+
+        function print(text = '', cls = '') {
+            const d = document.createElement('div');
+            d.className = `line ${cls}`;
+            d.textContent = text;
+            out.appendChild(d);
+            out.scrollTop = out.scrollHeight;
+        }
+
+        function rich(html, cls = '') {
+            const d = document.createElement('div');
+            d.className = `line ${cls}`;
+            d.innerHTML = html;
+            out.appendChild(d);
+            out.scrollTop = out.scrollHeight;
+        }
+
+        function prompt(cmd) {
+            const row = document.createElement('div');
+            row.className = 'prompt-line';
+            row.innerHTML = `<span class="ps1">dccn⟩</span><span class="cmd-text">${cmd}</span>`;
+            out.appendChild(row);
+        }
+
+        // ==================== BOOT & HELP ====================
+        async function boot() {
+            print('');
+            print('DCCN CLI  v0.2.1', 'out-bold');
+            print('Deterministic Convergent Compute Network', 'out-dim');
+            print('');
+            print('Identity = Hash(Canonical(Form))', 'out-dim');
+            print('Truth    = Deterministic Replay', 'out-dim');
+            print('');
+            print("Type 'help' or 'demo' to begin", 'out-dim');
+            print('');
+        }
+
+        async function help() {
+            print('');
+            rich('<span class="out-section">COMMANDS</span>');
+            print('─'.repeat(65), 'out-dim');
+
+            const commands = [
+                ['help', 'Show this help'],
+                ['demo', 'Run guided demonstration'],
+                ['hash <value>', 'Compute canonical SHA-256'],
+                ['store <json>', 'Store object by content address'],
+                ['event <type> <json>', 'Append immutable event'],
+                ['replay', 'Deterministically replay events'],
+                ['state', 'Show current derived state'],
+                ['log', 'Show event log'],
+                ['stateroot', 'Compute state root'],
+                ['reset', 'Reset to genesis'],
+                ['clear', 'Clear screen']
+            ];
+
+            commands.forEach(([cmd, desc]) => {
+                rich(`<span style="display:inline-block;width:240px;color:var(--blue)">${cmd}</span><span style="color:var(--muted)">${desc}</span>`);
+            });
+            print('');
+        }
+
+        // ==================== DEMO ====================
+        async function runDemo() {
+            const steps = [
+                "store {\"name\":\"Alice\",\"role\":\"analyst\",\"level\":7}",
+                "event transfer {\"from\":\"Alice\",\"to\":\"Bob\",\"amount\":420000}",
+                "event contract_signed {\"id\":\"C-7841\",\"value\":2500000}",
+                "replay",
+                "state",
+                "stateroot"
+            ];
+
+            for (const cmd of steps) {
+                prompt(cmd);
+                await run(cmd);
+                await new Promise(r => setTimeout(r, 900));
+            }
+        }
+
+        // ==================== CORE COMMANDS ====================
+        async function run(line) {
+            const trimmed = line.trim();
+            if (!trimmed) return;
+
+            history.unshift(trimmed);
+            histIdx = -1;
+            prompt(trimmed);
+
+            const [cmd, ...args] = trimmed.split(/\s+/);
+            const argStr = args.join(' ');
+
+            switch (cmd.toLowerCase()) {
+                case 'help':
+                    await help();
+                    break;
+
+                case 'demo':
+                    await runDemo();
+                    break;
+
+                case 'hash':
+                    if (!argStr) return print('Usage: hash <value>', 'out-err');
+                    const h = await sha256(argStr);
+                    print(`\nSHA-256: ${h}`, 'out-hash');
+                    break;
+
+                case 'store':
+                    try {
+                        const obj = JSON.parse(argStr);
+                        const hash = await canonicalHash(obj);
+                        const id = cid(hash);
+                        objectStore.set(id, obj);
+                        state.objectCount++;
+                        print(`\nObject stored successfully`, 'out-success');
+                        print(`CID   → ${id}`, 'out-hash');
+                        print(`Hash  → ${hash}`, 'out-hash');
+                    } catch (e) {
+                        print('Invalid JSON', 'out-err');
+                    }
+                    break;
+
+                case 'event':
+                    if (args.length < 2) return print('Usage: event <type> <json>', 'out-err');
+                    const type = args[0];
+                    const payloadStr = args.slice(1).join(' ');
+                    try {
+                        const payload = JSON.parse(payloadStr);
+                        const ev = {
+                            type,
+                            payload: canonicalize(payload),
+                            parent: state.events.length ? state.events[state.events.length - 1].cid : 'genesis',
+                            logical: state.events.length + 1
+                        };
+                        const hash = await canonicalHash(ev);
+                        const id = cid(hash);
+                        ev.hash = hash;
+                        ev.cid = id;
+                        state.events.push(ev);
+
+                        print(`\nEvent appended`, 'out-success');
+                        print(`Type     → ${type}`, 'out-bold');
+                        print(`CID      → ${id}`, 'out-hash');
+                    } catch (e) {
+                        print('Invalid JSON', 'out-err');
+                    }
+                    break;
+
+                case 'replay':
+                    print('\nStarting deterministic replay...', 'out-dim');
+                    let derived = {
+                        counts: {},
+                        last: null
+                    };
+                    for (const ev of state.events) {
+                        derived.counts[ev.type] = (derived.counts[ev.type] || 0) + 1;
+                        derived.last = ev;
+                        print(`[${String(ev.logical).padStart(3,'0')}] ${ev.type} → ${ev.cid.slice(0,20)}...`, 'out-dim');
+                    }
+                    const root = await sha256(JSON.stringify(state.events.map(e => e.cid)));
+                    state.stateRoot = root;
+                    state.derived = derived;
+                    print(`\nConverged successfully`, 'out-success');
+                    print(`Events   → ${state.events.length}`, 'out-bold');
+                    print(`StateRoot→ ${root}`, 'out-hash');
+                    break;
+
+                case 'state':
+                    print('\n=== CURRENT STATE ===', 'out-section');
+                    print(`Events      : ${state.events.length}`);
+                    print(`Objects     : ${state.objectCount}`);
+                    print(`State Root  : ${state.stateRoot}`, 'out-hash');
+                    if (state.derived?.counts) {
+                        print('\nEvent Counts:', 'out-dim');
+                        Object.entries(state.derived.counts).forEach(([k, v]) => {
+                            print(`  ${k.padEnd(18)} ${v}`, 'out-dim');
+                        });
+                    }
+                    break;
+
+                case 'log':
+                    print('\n=== IMMUTABLE EVENT LOG ===', 'out-section');
+                    if (!state.events.length) {
+                        print('No events yet.', 'out-dim');
+                        break;
+                    }
+                    state.events.forEach(ev => {
+                        print(`[${String(ev.logical).padStart(3,'0')}] ${ev.type} → ${ev.cid}`, 'out-hash');
+                    });
+                    break;
+
+                case 'stateroot':
+                    const rootHash = await sha256(JSON.stringify(state.events.map(e => e.cid)));
+                    state.stateRoot = rootHash;
+                    print(`\nState Root: ${rootHash}`, 'out-hash');
+                    break;
+
+                case 'reset':
+                    state = {
+                        events: [],
+                        derived: {},
+                        stateRoot: '0'.repeat(64),
+                        objectCount: 0
+                    };
+                    objectStore.clear();
+                    print('\nSystem reset to genesis state.', 'out-success');
+                    break;
+
+                case 'clear':
+                    out.innerHTML = '';
+                    break;
+
+                default:
+                    print(`Unknown command: ${cmd}. Type 'help'`, 'out-err');
+            }
+        }
+
+        // Input Handler
+        inp.addEventListener('keydown', async e => {
+            if (e.key === 'Enter') {
+                const val = inp.value;
+                inp.value = '';
+                await run(val);
+            }
+        });
+
+        boot();
+    </script>
+</body>
+
+</html>
